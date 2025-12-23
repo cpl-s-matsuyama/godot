@@ -41,7 +41,9 @@ class FileAccessEncrypted : public FileAccess {
 public:
 	enum Mode : int32_t {
 		MODE_READ,
+		MODE_READ_COMPRESS,
 		MODE_WRITE_AES256,
+		MODE_WRITE_AES256_COMPRESS,
 		MODE_MAX
 	};
 
@@ -49,6 +51,7 @@ private:
 	Vector<uint8_t> iv;
 	Vector<uint8_t> key;
 	bool writing = false;
+	bool compress = false;
 	Ref<FileAccess> file;
 	uint64_t base = 0;
 	uint64_t length = 0;

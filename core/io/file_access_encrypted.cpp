@@ -49,9 +49,10 @@ Error FileAccessEncrypted::open_and_parse(Ref<FileAccess> p_base, const Vector<u
 	eofed = false;
 	use_magic = p_with_magic;
 
-	if (p_mode == MODE_WRITE_AES256) {
+	if (p_mode == MODE_WRITE_AES256 || p_mode == MODE_WRITE_AES256_COMPRESS) {
 		data.clear();
 		writing = true;
+		compress = p_mode == MODE_WRITE_AES256_COMPRESS;
 		file = p_base;
 		key = p_key;
 		if (p_iv.is_empty()) {
@@ -71,8 +72,9 @@ Error FileAccessEncrypted::open_and_parse(Ref<FileAccess> p_base, const Vector<u
 			iv = p_iv;
 		}
 
-	} else if (p_mode == MODE_READ) {
+	} else if (p_mode == MODE_READ || p_mode == MODE_READ_COMPRESS) {
 		writing = false;
+		compress = p_mode == MODE_READ_COMPRESS;
 		key = p_key;
 
 		if (use_magic) {
@@ -95,6 +97,11 @@ Error FileAccessEncrypted::open_and_parse(Ref<FileAccess> p_base, const Vector<u
 		}
 		data.resize(ds);
 
+		uint64_t uncompressed_size = 0;
+		if (compress) {
+			uncompressed_size = p_base->get_64();
+		}
+
 		uint64_t blen = p_base->get_buffer(data.ptrw(), ds);
 		ERR_FAIL_COND_V(blen != ds, ERR_FILE_CORRUPT);
 
@@ -107,9 +114,16 @@ Error FileAccessEncrypted::open_and_parse(Ref<FileAccess> p_base, const Vector<u
 
 		data.resize(length);
 
+		if (compress) {
+			Vector<uint8_t> decompressed;
+			decompressed.resize(uncompressed_size);
+			int64_t len = Compression::decompress(decompressed.ptrw(), decompressed.size(), data.ptr(), data.size(), Compression::MODE_ZSTD);
+			decompressed.resize(len);
+			data = decompressed;
+		}
+
 		unsigned char hash[16];
 		ERR_FAIL_COND_V(CryptoCore::md5(data.ptr(), data.size(), hash) != OK, ERR_BUG);
-
 		ERR_FAIL_COND_V_MSG(String::md5(hash) != String::md5(md5d), ERR_FILE_CORRUPT, "The MD5 sum of the decrypted file does not match the expected value. It could be that the file is corrupt, or that the provided decryption key is invalid.");
 
 		file = p_base;
@@ -141,19 +155,30 @@ void FileAccessEncrypted::_close() {
 
 	if (writing) {
 		Vector<uint8_t> compressed;
-		uint64_t len = data.size();
-		if (len % 16) {
-			len += 16 - (len % 16);
-		}
+		size_t compressed_size;
 
 		unsigned char hash[16];
 		ERR_FAIL_COND(CryptoCore::md5(data.ptr(), data.size(), hash) != OK); // Bug?
 
-		compressed.resize(len);
-		memset(compressed.ptrw(), 0, len);
-		for (int i = 0; i < data.size(); i++) {
-			compressed.write[i] = data[i];
+		compressed.resize(data.size() + 16);
+		memset(compressed.ptrw(), 0, compressed.size());
+
+		uint64_t len;
+		if (compress) {
+			compressed.resize(Compression::get_max_compressed_buffer_size(data.size(), Compression::MODE_ZSTD));
+			compressed_size = len = Compression::compress(compressed.ptrw(), data.ptr(), data.size(), Compression::MODE_ZSTD);
+		} else {
+			for (int i = 0; i < data.size(); i++) {
+				compressed.write[i] = data[i];
+			}
+			compressed_size = len = data.size();
 		}
+
+		if (len % 16) {
+			len += 16 - (len % 16);
+		}
+
+		compressed.resize(len);
 
 		CryptoCore::AESContext ctx;
 		ctx.set_encode_key(key.ptrw(), 256);
@@ -163,10 +188,14 @@ void FileAccessEncrypted::_close() {
 		}
 
 		file->store_buffer(hash, 16);
-		file->store_64(data.size());
+		file->store_64(compressed_size);
 		file->store_buffer(iv.ptr(), 16);
 
 		ctx.encrypt_cfb(len, iv.ptrw(), compressed.ptrw(), compressed.ptrw());
+
+		if (compress) {
+			file->store_64(data.size());
+		}
 
 		file->store_buffer(compressed.ptr(), compressed.size());
 		data.clear();

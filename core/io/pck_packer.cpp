@@ -179,7 +179,7 @@ Error PCKPacker::add_file(const String &p_target_path, const String &p_source_pa
 		fae.instantiate();
 		ERR_FAIL_COND_V(fae.is_null(), ERR_CANT_CREATE);
 
-		Error err = fae->open_and_parse(file, key, FileAccessEncrypted::MODE_WRITE_AES256, false);
+		Error err = fae->open_and_parse(file, key, FileAccessEncrypted::MODE_WRITE_AES256_COMPRESS, false);
 		ERR_FAIL_COND_V(err != OK, ERR_CANT_CREATE);
 		ftmp = fae;
 	}
@@ -224,7 +224,7 @@ Error PCKPacker::flush(bool p_verbose) {
 		fae.instantiate();
 		ERR_FAIL_COND_V(fae.is_null(), ERR_CANT_CREATE);
 
-		Error err = fae->open_and_parse(file, key, FileAccessEncrypted::MODE_WRITE_AES256, false);
+		Error err = fae->open_and_parse(file, key, FileAccessEncrypted::MODE_WRITE_AES256_COMPRESS, false);
 		ERR_FAIL_COND_V(err != OK, ERR_CANT_CREATE);
 
 		fhead = fae;
