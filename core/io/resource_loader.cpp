@@ -1278,6 +1278,61 @@ String ResourceLoader::_path_remap(const String &p_path, bool *r_translation_rem
 		}
 	}
 
+	// Locale directory remap.
+	// If enabled and no explicit remap was found, look for a localized variant
+	// under the remap root directory (e.g., "res://l10n/<locale>/original/path.png").
+	// Tries the full locale first (e.g., "pt_BR") for a more specific match,
+	// then falls back to language-only (e.g., "pt").
+	//
+	// When locale_directory_remap_original_locale is set:
+	// - If the runtime locale matches the original content locale, skip remapping
+	//   (the original assets are already in that locale).
+	// - If the runtime locale does NOT match and no localized variant is found,
+	//   try the fallback locale (e.g., "en") before falling back to the original assets.
+	if (locale_directory_remap_enabled && !Engine::get_singleton()->is_editor_hint() && new_path == p_path) {
+		String locale = TranslationServer::get_singleton()->get_locale();
+		String lang = locale.get_slicec('_', 0);
+
+		bool is_original_locale = false;
+		if (!locale_directory_remap_original_locale.is_empty()) {
+			int score = TranslationServer::get_singleton()->compare_locales(locale, locale_directory_remap_original_locale);
+			is_original_locale = (score >= 5); // Same language or better.
+		}
+
+		if (!is_original_locale && lang.length() >= 2) {
+			String res_path = p_path.trim_prefix("res://");
+
+			Vector<String> candidates;
+			if (locale != lang) {
+				candidates.push_back(locale);
+			}
+			candidates.push_back(lang);
+
+			// When an original content locale is set, also try the fallback locale.
+			if (!locale_directory_remap_original_locale.is_empty()) {
+				String fallback = TranslationServer::get_singleton()->get_fallback_locale();
+				String fallback_lang = fallback.get_slicec('_', 0);
+				if (fallback_lang != lang) {
+					if (fallback != fallback_lang) {
+						candidates.push_back(fallback);
+					}
+					candidates.push_back(fallback_lang);
+				}
+			}
+
+			for (const String &loc : candidates) {
+				String candidate = locale_directory_remap_root.path_join(loc).path_join(res_path);
+				if (FileAccess::exists(candidate) || FileAccess::exists(candidate + ".import") || FileAccess::exists(candidate + ".remap")) {
+					new_path = candidate;
+					if (r_translation_remapped) {
+						*r_translation_remapped = true;
+					}
+					break;
+				}
+			}
+		}
+	}
+
 	// Usually, there's no remap file and FileAccess::exists() is faster than FileAccess::open().
 	new_path = ResourceUID::ensure_path(new_path);
 	if (FileAccess::exists(new_path + ".remap")) {
@@ -1352,6 +1407,10 @@ void ResourceLoader::reload_translation_remaps() {
 }
 
 void ResourceLoader::load_translation_remaps() {
+	locale_directory_remap_enabled = GLOBAL_GET("internationalization/locale/locale_directory_remap");
+	locale_directory_remap_root = GLOBAL_GET("internationalization/locale/locale_directory_remap_root");
+	locale_directory_remap_original_locale = GLOBAL_GET("internationalization/locale/locale_directory_remap_original_locale");
+
 	if (!ProjectSettings::get_singleton()->has_setting("internationalization/locale/translation_remaps")) {
 		return;
 	}
@@ -1581,5 +1640,8 @@ HashMap<String, ResourceLoader::LoadToken *> ResourceLoader::user_load_tokens;
 
 SelfList<Resource>::List ResourceLoader::remapped_list;
 HashMap<String, Vector<String>> ResourceLoader::translation_remaps;
+bool ResourceLoader::locale_directory_remap_enabled = false;
+String ResourceLoader::locale_directory_remap_root;
+String ResourceLoader::locale_directory_remap_original_locale;
 
 ResourceLoaderImport ResourceLoader::import = nullptr;

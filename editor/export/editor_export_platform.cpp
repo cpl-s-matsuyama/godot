@@ -688,6 +688,86 @@ void EditorExportPlatform::_export_find_dependencies(const String &p_path, HashS
 	}
 }
 
+void EditorExportPlatform::_export_find_locale_variants(HashSet<String> &p_paths) {
+	// Locale directory remap: find locale variants of already-collected paths
+	// and add them to the export set.
+	// Localized files are stored under: <locale_directory_remap_root>/<locale>/<original_path>
+	// (e.g., "res://l10n/fr/assets/icon.png" for "res://assets/icon.png").
+	// Locale variants may have dependencies that themselves have locale variants,
+	// so we iterate until no new paths are discovered.
+	if (!GLOBAL_GET("internationalization/locale/locale_directory_remap")) {
+		return;
+	}
+
+	String root = GLOBAL_GET("internationalization/locale/locale_directory_remap_root");
+
+	// Enumerate locale directories under the root.
+	Ref<DirAccess> root_da = DirAccess::open(root);
+	if (root_da.is_null()) {
+		return;
+	}
+
+	Vector<String> locale_dirs;
+	root_da->list_dir_begin();
+	String dname = root_da->get_next();
+	while (!dname.is_empty()) {
+		if (root_da->current_is_dir() && dname != "." && dname != "..") {
+			locale_dirs.push_back(dname);
+		}
+		dname = root_da->get_next();
+	}
+
+	if (locale_dirs.is_empty()) {
+		return;
+	}
+
+	// Track paths already scanned for variants to avoid redundant work.
+	HashSet<String> scanned_paths;
+
+	while (true) {
+		// Collect paths not yet scanned.
+		HashSet<String> paths_to_scan;
+		for (const String &path : p_paths) {
+			if (!scanned_paths.has(path)) {
+				paths_to_scan.insert(path);
+				scanned_paths.insert(path);
+			}
+		}
+
+		if (paths_to_scan.is_empty()) {
+			break;
+		}
+
+		HashSet<String> variants_to_add;
+
+		for (const String &path : paths_to_scan) {
+			// Skip paths that are already under the remap root.
+			if (path.begins_with(root + "/")) {
+				continue;
+			}
+			String rel_path = path.trim_prefix("res://");
+			for (const String &locale : locale_dirs) {
+				String candidate = root.path_join(locale).path_join(rel_path);
+				if (FileAccess::exists(candidate) || FileAccess::exists(candidate + ".import") || FileAccess::exists(candidate + ".remap")) {
+					if (!p_paths.has(candidate)) {
+						variants_to_add.insert(candidate);
+					}
+				}
+			}
+		}
+
+		if (variants_to_add.is_empty()) {
+			break;
+		}
+
+		// Add variants and their dependencies — this may expand p_paths,
+		// which the next iteration will pick up.
+		for (const String &variant : variants_to_add) {
+			_export_find_dependencies(variant, p_paths);
+		}
+	}
+}
+
 void EditorExportPlatform::_edit_files_with_filter(Ref<DirAccess> &da, const Vector<String> &p_filters, HashSet<String> &r_list, bool exclude) {
 	da->list_dir_begin();
 	String cur_dir = da->get_current_dir().replace_char('\\', '/');
@@ -1355,6 +1435,9 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
 			_export_find_dependencies(autoload_path, paths);
 		}
 	}
+
+	// Add locale variant files for convention-based resource remap.
+	_export_find_locale_variants(paths);
 
 	//add native icons to non-resource include list
 	_edit_filter_list(paths, String("*.icns"), false);

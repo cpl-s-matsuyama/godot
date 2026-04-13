@@ -1713,6 +1713,37 @@
 		<member name="input_devices/sensors/enable_magnetometer" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], the magnetometer sensor is enabled and [method Input.get_magnetometer] returns valid data.
 		</member>
+		<member name="internationalization/locale/locale_directory_remap" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], enables locale directory remapping. When a resource is loaded and no explicit translation remap is found, the engine will look for a localized variant under the directory specified by [member internationalization/locale/locale_directory_remap_root].
+			Localized files must mirror the original resource path inside a locale-named subdirectory. For example, if the root is [code]res://l10n[/code] and the original file is [code]res://assets/icon.png[/code], the Brazilian Portuguese variant should be placed at [code]res://l10n/pt_BR/assets/icon.png[/code].
+			The engine first tries the full locale (e.g., [code]pt_BR[/code]) for a more specific match, then falls back to the language code only (e.g., [code]pt[/code]).
+			[b]Note:[/b] This setting has no effect in the editor. It only applies to exported projects.
+		</member>
+		<member name="internationalization/locale/locale_directory_remap_root" type="String" setter="" getter="" default="&quot;res://l10n&quot;">
+			The root directory for locale directory remapping when [member internationalization/locale/locale_directory_remap] is enabled. Each subdirectory under this root should be named after a locale (e.g., [code]fr[/code], [code]pt_BR[/code], [code]zh_Hans_CN[/code]), and contain localized files that mirror the original resource paths.
+			For example, with the default root [code]res://l10n[/code]:
+			[codeblock lang=text]
+			res://l10n/
+			├── fr/
+			│   └── assets/
+			│       └── icon.png       # French variant of res://assets/icon.png
+			├── pt_BR/
+			│   └── assets/
+			│       └── icon.png       # Brazilian Portuguese variant
+			└── pt/
+			    └── assets/
+			        └── icon.png       # Portuguese fallback
+			[/codeblock]
+		</member>
+		<member name="internationalization/locale/locale_directory_remap_original_locale" type="String" setter="" getter="" default="&quot;&quot;">
+			Specifies the locale of the original (unlocalized) content when [member internationalization/locale/locale_directory_remap] is enabled.
+			When set, the engine assumes the original assets under [code]res://[/code] are in this locale. If the runtime locale matches this value, no directory remapping is performed. If the runtime locale does not match and no localized variant is found, the engine additionally tries the [member internationalization/locale/fallback] locale before falling back to the original assets.
+			This is useful when original content is authored in a non-English language (e.g., Japanese). For example, with [code]locale_directory_remap_original_locale[/code] set to [code]ja[/code]:
+			- Runtime locale [code]ja[/code]: Uses original assets directly (no remapping).
+			- Runtime locale [code]zh[/code] with no [code]zh[/code] variant: Tries [code]en[/code] (fallback) before using original assets.
+			- Runtime locale [code]en[/code] with an [code]en[/code] variant: Uses the [code]en[/code] variant.
+			If left empty, no original content locale is assumed, and the engine will not try the fallback locale during directory remapping.
+		</member>
 		<member name="internationalization/locale/fallback" type="String" setter="" getter="" default="&quot;en&quot;">
 			The locale to fall back to if a translation isn't available in a given language. If left empty, [code]en[/code] (English) will be used.
 			[b]Note:[/b] Not to be confused with [TextServerFallback].
